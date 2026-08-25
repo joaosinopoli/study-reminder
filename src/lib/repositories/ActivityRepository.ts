@@ -88,12 +88,18 @@ export class LocalFileActivityRepository implements IActivityRepository {
 // FACTORY: Escolhe o banco automaticamente
 // ==========================================
 export const getActivityRepository = (): IActivityRepository => {
-  // Se as chaves existirem no .env (ou na nuvem da Vercel), usa o Vercel KV oficial
-  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
+  const hasKVKeys = process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN;
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  // Se estiver na nuvem (Vercel) OU se tiver as chaves locais, usa o KV Oficial
+  if (isProduction || hasKVKeys) {
+    if (!hasKVKeys) {
+      console.error("⚠️ ERRO CRÍTICO: Projeto está em produção, mas o Vercel KV não foi linkado!");
+    }
     return new KVActivityRepository();
   }
   
-  // Caso contrário, quebra um galho salvando em um arquivo local JSON
-  console.warn('⚠️ Aviso: Vercel KV não configurado. Usando banco de dados local (local-db.json)');
+  // Só usa o arquivo local se estiver rodando no 'npm run dev' sem chaves
+  console.warn('⚠️ Aviso: Usando banco de dados local (local-db.json)');
   return new LocalFileActivityRepository();
 };

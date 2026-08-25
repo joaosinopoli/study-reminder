@@ -22,12 +22,24 @@ export async function createActivity(data: Omit<Activity, 'id' | 'createdAt' | '
     updatedAt: new Date().toISOString(),
   };
 
-  await repo.save(activity);
+  // 1. Tenta salvar no banco de dados primeiro
+  try {
+    await repo.save(activity);
+  } catch (error) {
+    console.error("Erro no Vercel KV:", error);
+    throw new Error("Falha ao salvar no banco de dados. Verifique o Vercel KV.");
+  }
 
+  // 2. Tenta enviar o WhatsApp de forma independente
   const phone = process.env.WHATSAPP_PHONE || '';
   if (phone) {
-    const message = `✅ *Nova Atividade Criada!*\n📚 Matéria: ${activity.subject}\n📝 Tarefa: ${activity.title}\n📅 Entrega: ${new Date(activity.dueDate).toLocaleString('pt-BR')}\n⚠️ Prioridade: ${activity.priority}`;
-    await waService.sendMessage(phone, message);
+    try {
+      const message = `✅ *Nova Atividade Criada!*\n📚 Matéria: ${activity.subject}\n📝 Tarefa: ${activity.title}\n📅 Entrega: ${new Date(activity.dueDate).toLocaleString('pt-BR')}\n⚠️ Prioridade: ${activity.priority}`;
+      await waService.sendMessage(phone, message);
+    } catch (waError) {
+      // Apenas loga o erro no painel da Vercel, mas não quebra a aplicação
+      console.error("Erro ao enviar mensagem de criação via WhatsApp:", waError);
+    }
   }
 
   revalidatePath('/'); 

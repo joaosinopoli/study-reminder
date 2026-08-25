@@ -15,27 +15,33 @@ export function NewActivityModal({ isOpen, onClose }: ModalProps) {
 
   if (!isOpen) return null;
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+ async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
 
-    const formData = new FormData(e.currentTarget);
-    const defaultReminders = [
-      { id: crypto.randomUUID(), minutesBefore: 1440, isActive: true } // Lembrete de 24h
-    ];
+    try {
+      const formData = new FormData(e.currentTarget);
+      const defaultReminders = [
+        { id: crypto.randomUUID(), minutesBefore: 1440, isActive: true } 
+      ];
 
-    await createActivity({
-      title: formData.get('title') as string,
-      subject: formData.get('subject') as string,
-      type: formData.get('type') as ActivityType,
-      dueDate: formData.get('dueDate') as string,
-      priority: formData.get('priority') as Priority,
-      status: 'Pendente',
-      reminders: defaultReminders,
-    });
+      await createActivity({
+        title: formData.get('title') as string,
+        subject: formData.get('subject') as string,
+        type: formData.get('type') as ActivityType,
+        dueDate: formData.get('dueDate') as string,
+        priority: formData.get('priority') as Priority,
+        status: 'Pendente',
+        reminders: defaultReminders,
+      });
 
-    setLoading(false);
-    onClose(); // Fecha o modal após salvar
+      onClose(); // Só fecha se der sucesso
+    } catch (error: any) {
+      console.error(error);
+      alert('Erro ao salvar a atividade: ' + error.message);
+    } finally {
+      setLoading(false); // Sempre destrava o botão, dando certo ou errado
+    }
   }
 
   return (
