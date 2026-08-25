@@ -1,5 +1,5 @@
 import { Activity } from '@/types';
-import Redis from 'ioredis';
+import { createClient } from 'redis';
 import fs from 'fs';
 import path from 'path';
 
@@ -11,19 +11,46 @@ export interface IActivityRepository {
 }
 
 // ==========================================
-// 1. REPOSITÓRIO OFICIAL (Redis Tradicional)
+// 1. REPOSITÓRIO OFICIAL (SDK 'redis' recomendado pela Vercel)
 // ==========================================
 export class StandardRedisActivityRepository implements IActivityRepository {
   private readonly KEY = 'study_activities';
-  private redis: Redis;
+  private client: ReturnType<typeof createClient> | null = null;
+  private readonly url: string;
 
   constructor(url: string) {
-    this.redis = new Redis(url);
+    this.url = url;
+  }
+
+  // Função assíncrona para garantir a conexão conforme a documentação
+  private async getClient() {
+    if (!this.client) {
+      console.log('[REDIS SDK] Criando nova instância do cliente...');
+      this.client = createClient({ url: this.url });
+
+      this.client.on('error', (err) => console.error('[REDIS SDK ERRO]', err));
+      
+      await this.client.connect();
+      console.log('[REDIS SDK] Conectado com sucesso!');
+    }
+    
+    // Se a conexão caiu por inatividade do serverless, reconecta
+    if (!this.client.isOpen) {
+       try { await this.client.connect(); } catch(e) { console.error(e); }
+    }
+    
+    return this.client;
   }
 
   async findAll(): Promise<Activity[]> {
-    const data = await this.redis.get(this.KEY);
-    return data ? JSON.parse(data) : [];
+    try {
+      const redis = await this.getClient();
+      const data = await redis.get(this.KEY);
+      return data ? JSON.parse(data) : [];
+    } catch (err: any) {
+      console.error('[REDIS ERRO] Falha no findAll:', err.message);
+      return []; 
+    }
   }
 
   async findById(id: string): Promise<Activity | null> {
@@ -32,38 +59,60 @@ export class StandardRedisActivityRepository implements IActivityRepository {
   }
 
   async save(activity: Activity): Promise<void> {
-    const activities = await this.findAll();
-    const index = activities.findIndex(a => a.id === activity.id);
-    
-    if (index >= 0) {
-      activities[index] = { ...activity, updatedAt: new Date().toISOString() };
-    } else {
-      activities.push(activity);
+    try {
+      const redis = await this.getClient();
+      const activities = await this.findAll();
+      const index = activities.findIndex(a => a.id === activity.id);
+      
+      if (index >= 0) {
+        activities[index] = { ...activity, updatedAt: new Date().toISOString() };
+      } else {
+        activities.push(activity);
+      }
+      
+      await redis.set(this.KEY, JSON.stringify(activities));
+      console.log(`[REDIS SUCESSO] Atividade salva: ${activity.id}`);
+    } catch (err: any) {
+      console.error('[REDIS ERRO] Falha no save:', err.message);
+      throw new Error(`Falha ao salvar no banco: ${err.message}`);
     }
-    
-    await this.redis.set(this.KEY, JSON.stringify(activities));
   }
 
   async delete(id: string): Promise<void> {
-    let activities = await this.findAll();
-    activities = activities.filter(a => a.id !== id);
-    await this.redis.set(this.KEY, JSON.stringify(activities));
+    try {
+      const redis = await this.getClient();
+      const activities = await this.findAll();
+      const filtered = activities.filter(a => a.id !== id);
+      await redis.set(this.KEY, JSON.stringify(filtered));
+      console.log(`[REDIS SUCESSO] Atividade excluída: ${id}`);
+    } catch (err: any) {
+      console.error('[REDIS ERRO] Falha no delete:', err.message);
+      throw new Error(`Falha ao excluir no banco: ${err.message}`);
+    }
   }
 }
 
 // ==========================================
-// 2. REPOSITÓRIO DE FALLBACK (Dev Local)
+// 2. REPOSITÓRIO LOCAL (Apenas para Desenvolvimento)
 // ==========================================
 export class LocalFileActivityRepository implements IActivityRepository {
   private filePath = path.join(process.cwd(), 'local-db.json');
 
   private getDb(): Activity[] {
-    if (!fs.existsSync(this.filePath)) return [];
-    return JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
+    try {
+      if (!fs.existsSync(this.filePath)) return [];
+      return JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
+    } catch {
+      return [];
+    }
   }
 
   private saveDb(data: Activity[]) {
-    fs.writeFileSync(this.filePath, JSON.stringify(data, null, 2));
+    try {
+      fs.writeFileSync(this.filePath, JSON.stringify(data, null, 2));
+    } catch (e) {
+      console.error("Local file write error:", e);
+    }
   }
 
   async findAll(): Promise<Activity[]> { return this.getDb(); }
@@ -72,8 +121,11 @@ export class LocalFileActivityRepository implements IActivityRepository {
   async save(activity: Activity): Promise<void> {
     const activities = this.getDb();
     const index = activities.findIndex(a => a.id === activity.id);
-    if (index >= 0) activities[index] = { ...activity, updatedAt: new Date().toISOString() };
-    else activities.push(activity);
+    if (index >= 0) {
+      activities[index] = { ...activity, updatedAt: new Date().toISOString() };
+    } else {
+      activities.push(activity);
+    }
     this.saveDb(activities);
   }
   
@@ -83,18 +135,23 @@ export class LocalFileActivityRepository implements IActivityRepository {
 }
 
 // ==========================================
-// FACTORY: Escolhe o banco automaticamente
+// FACTORY DE BANCO DE DADOS
 // ==========================================
 export const getActivityRepository = (): IActivityRepository => {
-  const redisUrl = process.env.REDIS_URL;
-  const isProduction = process.env.NODE_ENV === 'production';
+  const redisUrl = process.env.KV_REDIS_URL || process.env.REDIS_URL;
+  const isVercel = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 
-  if (isProduction || redisUrl) {
+  if (isVercel) {
     if (!redisUrl) {
-      console.error("⚠️ ERRO CRÍTICO: Projeto em produção, mas REDIS_URL não configurada!");
+      throw new Error("ERRO CRÍTICO NA VERCEL: A variável KV_REDIS_URL não foi encontrada. O sistema foi bloqueado para evitar erro EROFS.");
     }
-    return new StandardRedisActivityRepository(redisUrl as string);
+    return new StandardRedisActivityRepository(redisUrl);
   }
   
+  if (redisUrl) {
+    return new StandardRedisActivityRepository(redisUrl);
+  }
+  
+  console.warn("⚠️ Ambiente local sem REDIS_URL. Usando banco em arquivo local.");
   return new LocalFileActivityRepository();
 };

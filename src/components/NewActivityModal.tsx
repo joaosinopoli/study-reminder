@@ -15,7 +15,7 @@ export function NewActivityModal({ isOpen, onClose }: ModalProps) {
 
   if (!isOpen) return null;
 
- async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
 
@@ -25,7 +25,8 @@ export function NewActivityModal({ isOpen, onClose }: ModalProps) {
         { id: crypto.randomUUID(), minutesBefore: 1440, isActive: true } 
       ];
 
-      await createActivity({
+      // Pegamos a resposta controlada da Action
+      const response = await createActivity({
         title: formData.get('title') as string,
         subject: formData.get('subject') as string,
         type: formData.get('type') as ActivityType,
@@ -35,15 +36,23 @@ export function NewActivityModal({ isOpen, onClose }: ModalProps) {
         reminders: defaultReminders,
       });
 
-      onClose(); // Só fecha se der sucesso
+      if (response && response.success) {
+        onClose(); // Fechamos se deu tudo certo
+      } else {
+        // Se a Action barrou algo, mostramos na tela
+        alert('ERRO DO SERVIDOR: ' + (response?.message || 'Falha silenciosa'));
+      }
+
     } catch (error: any) {
+      // Se a conexão HTTP cair completamente
       console.error(error);
-      alert('Erro ao salvar a atividade: ' + error.message);
+      alert('ERRO DE CONEXÃO: ' + error.message);
     } finally {
-      setLoading(false); // Sempre destrava o botão, dando certo ou errado
+      setLoading(false); // Destrava o botão 100% das vezes
     }
   }
 
+  // ... (O resto do HTML/JSX que retorna abaixo permanece exatamente o mesmo, não altere a interface visual)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
       <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 duration-200">

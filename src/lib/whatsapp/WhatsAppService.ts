@@ -10,7 +10,7 @@ export interface IWhatsAppService {
 // ==========================================
 export class WhatsAppMockService implements IWhatsAppService {
   async sendMessage(phone: string, message: string): Promise<boolean> {
-    console.log(`\n[MOCK] Simulando envio para ${phone}...`);
+    console.log(`\n[MOCK WHATSAPP] Simulando envio para ${phone}...`);
     console.log(message);
     return true;
   }
@@ -20,7 +20,7 @@ export class WhatsAppMockService implements IWhatsAppService {
 }
 
 // ==========================================
-// CALLMEBOT SERVICE (Solução Serverless Gratuita)
+// CALLMEBOT SERVICE (Solução Serverless)
 // ==========================================
 export class CallMeBotService implements IWhatsAppService {
   private apiKey = process.env.WHATSAPP_API_KEY;
@@ -32,16 +32,13 @@ export class CallMeBotService implements IWhatsAppService {
     }
 
     try {
-      // O CallMeBot exige que a mensagem seja encodada para URL (formato %20 para espaços, etc)
       const encodedMessage = encodeURIComponent(message);
-      
-      // O telefone deve conter o código do país, ex: +5511999999999
       const formattedPhone = phone.startsWith('+') ? phone : `+${phone}`;
 
       const url = `https://api.callmebot.com/whatsapp.php?phone=${formattedPhone}&text=${encodedMessage}&apikey=${this.apiKey}`;
 
       const response = await fetch(url, {
-        method: 'GET', // CallMeBot usa GET simples
+        method: 'GET',
       });
 
       if (!response.ok) {
@@ -57,7 +54,6 @@ export class CallMeBotService implements IWhatsAppService {
     }
   }
 
-  // Como é uma API HTTP simples e não um Socket, a conexão está sempre "disponível"
   async checkConnection(): Promise<boolean> {
     return !!this.apiKey;
   }
@@ -67,13 +63,13 @@ export class CallMeBotService implements IWhatsAppService {
   }
 
   async disconnect(): Promise<void> {
-    // Não há sessão real para desconectar em HTTP puro
     console.log('[CallMeBot] Serviço não requer desconexão.');
   }
 }
 
 // ==========================================
-// FACTORY
+// FACTORY (Injeção de Dependência)
+// ESTA É A FUNÇÃO QUE ESTAVA DANDO ERRO DE IMPORTAÇÃO
 // ==========================================
 export const getWhatsAppService = (): IWhatsAppService => {
   if (process.env.WHATSAPP_PROVIDER === 'callmebot') {
