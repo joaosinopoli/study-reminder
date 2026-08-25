@@ -1,5 +1,5 @@
 import { Activity } from '@/types';
-import { kv } from '@vercel/kv';
+import Redis from 'ioredis';
 import fs from 'fs';
 import path from 'path';
 
@@ -11,14 +11,19 @@ export interface IActivityRepository {
 }
 
 // ==========================================
-// 1. REPOSITÓRIO OFICIAL (VERCEL KV)
+// 1. REPOSITÓRIO OFICIAL (Redis Tradicional)
 // ==========================================
-export class KVActivityRepository implements IActivityRepository {
+export class StandardRedisActivityRepository implements IActivityRepository {
   private readonly KEY = 'study_activities';
+  private redis: Redis;
+
+  constructor(url: string) {
+    this.redis = new Redis(url);
+  }
 
   async findAll(): Promise<Activity[]> {
-    const data = await kv.get<Activity[]>(this.KEY);
-    return data || [];
+    const data = await this.redis.get(this.KEY);
+    return data ? JSON.parse(data) : [];
   }
 
   async findById(id: string): Promise<Activity | null> {
@@ -36,26 +41,25 @@ export class KVActivityRepository implements IActivityRepository {
       activities.push(activity);
     }
     
-    await kv.set(this.KEY, activities);
+    await this.redis.set(this.KEY, JSON.stringify(activities));
   }
 
   async delete(id: string): Promise<void> {
     let activities = await this.findAll();
     activities = activities.filter(a => a.id !== id);
-    await kv.set(this.KEY, activities);
+    await this.redis.set(this.KEY, JSON.stringify(activities));
   }
 }
 
 // ==========================================
-// 2. REPOSITÓRIO DE FALLBACK (DEV LOCAL)
+// 2. REPOSITÓRIO DE FALLBACK (Dev Local)
 // ==========================================
 export class LocalFileActivityRepository implements IActivityRepository {
   private filePath = path.join(process.cwd(), 'local-db.json');
 
   private getDb(): Activity[] {
     if (!fs.existsSync(this.filePath)) return [];
-    const data = fs.readFileSync(this.filePath, 'utf-8');
-    return JSON.parse(data);
+    return JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
   }
 
   private saveDb(data: Activity[]) {
@@ -63,19 +67,13 @@ export class LocalFileActivityRepository implements IActivityRepository {
   }
 
   async findAll(): Promise<Activity[]> { return this.getDb(); }
-  
-  async findById(id: string): Promise<Activity | null> { 
-    return this.getDb().find(a => a.id === id) || null; 
-  }
+  async findById(id: string): Promise<Activity | null> { return this.getDb().find(a => a.id === id) || null; }
   
   async save(activity: Activity): Promise<void> {
     const activities = this.getDb();
     const index = activities.findIndex(a => a.id === activity.id);
-    if (index >= 0) {
-      activities[index] = { ...activity, updatedAt: new Date().toISOString() };
-    } else {
-      activities.push(activity);
-    }
+    if (index >= 0) activities[index] = { ...activity, updatedAt: new Date().toISOString() };
+    else activities.push(activity);
     this.saveDb(activities);
   }
   
@@ -88,18 +86,15 @@ export class LocalFileActivityRepository implements IActivityRepository {
 // FACTORY: Escolhe o banco automaticamente
 // ==========================================
 export const getActivityRepository = (): IActivityRepository => {
-  const hasKVKeys = process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN;
+  const redisUrl = process.env.REDIS_URL;
   const isProduction = process.env.NODE_ENV === 'production';
 
-  // Se estiver na nuvem (Vercel) OU se tiver as chaves locais, usa o KV Oficial
-  if (isProduction || hasKVKeys) {
-    if (!hasKVKeys) {
-      console.error("⚠️ ERRO CRÍTICO: Projeto está em produção, mas o Vercel KV não foi linkado!");
+  if (isProduction || redisUrl) {
+    if (!redisUrl) {
+      console.error("⚠️ ERRO CRÍTICO: Projeto em produção, mas REDIS_URL não configurada!");
     }
-    return new KVActivityRepository();
+    return new StandardRedisActivityRepository(redisUrl as string);
   }
   
-  // Só usa o arquivo local se estiver rodando no 'npm run dev' sem chaves
-  console.warn('⚠️ Aviso: Usando banco de dados local (local-db.json)');
   return new LocalFileActivityRepository();
 };
