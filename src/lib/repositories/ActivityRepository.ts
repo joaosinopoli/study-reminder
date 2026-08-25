@@ -133,25 +133,13 @@ export class LocalFileActivityRepository implements IActivityRepository {
     this.saveDb(this.getDb().filter(a => a.id !== id));
   }
 }
-
 // ==========================================
 // FACTORY DE BANCO DE DADOS
 // ==========================================
 export const getActivityRepository = (): IActivityRepository => {
-  const redisUrl = process.env.KV_REDIS_URL || process.env.REDIS_URL;
-  const isVercel = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  // Colocamos a sua URL do Redis colada diretamente aqui como uma string (Força Bruta)
+  const redisUrl = "redis://default:dweP2t6JeU33Oj2u7dsAdif7JmsROHlk@roof-cats-queen-37160.db.redis.io:12263";
 
-  if (isVercel) {
-    if (!redisUrl) {
-      throw new Error("ERRO CRÍTICO NA VERCEL: A variável KV_REDIS_URL não foi encontrada. O sistema foi bloqueado para evitar erro EROFS.");
-    }
-    return new StandardRedisActivityRepository(redisUrl);
-  }
-  
-  if (redisUrl) {
-    return new StandardRedisActivityRepository(redisUrl);
-  }
-  
-  console.warn("⚠️ Ambiente local sem REDIS_URL. Usando banco em arquivo local.");
-  return new LocalFileActivityRepository();
+  // Retorna o Redis ignorando o arquivo local completamente
+  return new StandardRedisActivityRepository(redisUrl);
 };
